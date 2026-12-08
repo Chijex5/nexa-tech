@@ -32,6 +32,10 @@ _PAGE_W, _PAGE_H = A4  # type: ignore[misc]
 _ML: float = 18 * mm
 _MR: float = _PAGE_W - 18 * mm
 _CW: float = _MR - _ML
+# Lowest point content may reach before continuing on a new page.
+_MB: float = 14 * mm
+# Where content starts below the header band.
+_CONTENT_TOP: float = _PAGE_H - 26 * mm - 8 * mm
 
 # ── Static business info ──────────────────────────────────────────────────────
 _BUSINESS: dict[str, str] = {
@@ -331,7 +335,9 @@ def _build_items_table(data: ReceiptData) -> tuple[Table, float]:
 
     row_heights.append(10 * mm)
 
-    tbl: Table = Table(rows, colWidths=col_widths, rowHeights=row_heights)
+    # repeatRows=1 repeats the column headings when the table continues on
+    # another page.
+    tbl: Table = Table(rows, colWidths=col_widths, rowHeights=row_heights, repeatRows=1)
     tbl.setStyle(
         TableStyle(
             [
@@ -423,13 +429,19 @@ def _draw_payment_box(
     return y - payment_h - 20 * mm
 
 
-def _draw_terms(c: canvas.Canvas, y: float) -> float:
-    c.setFillColor(_BLACK)
-    c.setFont("Helvetica-Bold", 8)
-    c.drawString(_ML, y, "Terms & Conditions")
-    _hline(c, _ML, _ML + 45 * mm, y - 1.5 * mm, _STEEL_BLUE, 0.7)
-    y -= 6 * mm
+def _terms_height() -> float:
+    """Total height the Terms & Conditions block needs (to keep it on one page)."""
+    tc_style, notice_style = _terms_styles()
+    h: float = 6 * mm
+    for term in _TERMS:
+        _pw, ph = Paragraph(term, tc_style).wrap(_CW, 200)
+        h += ph + 2 * mm
+    h += 2 * mm
+    _nw, nh = Paragraph(_NOTICE, notice_style).wrap(_CW, 100)
+    return h + nh + 6 * mm
 
+
+def _terms_styles() -> tuple[ParagraphStyle, ParagraphStyle]:
     tc_style: ParagraphStyle = ParagraphStyle(
         "tc",
         fontName="Helvetica",
@@ -445,6 +457,17 @@ def _draw_terms(c: canvas.Canvas, y: float) -> float:
         leading=12,
         textColor=_BLACK,
     )
+    return tc_style, notice_style
+
+
+def _draw_terms(c: canvas.Canvas, y: float) -> float:
+    c.setFillColor(_BLACK)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawString(_ML, y, "Terms & Conditions")
+    _hline(c, _ML, _ML + 45 * mm, y - 1.5 * mm, _STEEL_BLUE, 0.7)
+    y -= 6 * mm
+
+    tc_style, notice_style = _terms_styles()
 
     for term in _TERMS:
         p: Paragraph = Paragraph(term, tc_style)
@@ -489,19 +512,54 @@ def generate_receipt(data: ReceiptData) -> bytes:
     _fill(c, 0, 0, _PAGE_W, _PAGE_H, _WHITE)
     _draw_header(c, data.is_proforma)
 
-    y: float = _PAGE_H - 26 * mm - 8 * mm
+    y: float = _CONTENT_TOP
     y = _draw_business_info(c, y)
     y = _draw_meta_row(c, y, data)
     y = _draw_customer_cards(c, y, data)
 
-    tbl, _total_row = _build_items_table(data)
-    tbl_w, tbl_h = tbl.wrapOn(c, _CW, 800)
-    tbl.drawOn(c, _ML, y - tbl_h)
-    y -= tbl_h + 8 * mm
+    def new_page() -> float:
+        """Continue on a fresh page: same header, plus a 'continued' line."""
+        c.showPage()
+        _fill(c, 0, 0, _PAGE_W, _PAGE_H, _WHITE)
+        _draw_header(c, data.is_proforma)
+        c.setFillColor(_MID_GRAY)
+        c.setFont("Helvetica", 8)
+        c.drawString(_ML, _CONTENT_TOP, f"Invoice No: {data.invoice_number}  (continued)")
+        return _CONTENT_TOP - 8 * mm
 
+    def ensure_space(y: float, needed: float) -> float:
+        return new_page() if y - needed < _MB else y
+
+    # Items table — split across pages when it is too long for one page.
+    tbl, _total_row = _build_items_table(data)
+    remaining: Table | None = tbl
+    while remaining is not None:
+        available: float = y - _MB
+        _tw, th = remaining.wrapOn(c, _CW, available)
+        if th <= available:
+            remaining.drawOn(c, _ML, y - th)
+            y -= th + 8 * mm
+            remaining = None
+            continue
+        parts = remaining.split(_CW, available)
+        if len(parts) < 2:
+            # Not even one row fits in the space left: start a new page.
+            y = new_page()
+            continue
+        first, rest = parts[0], parts[1]
+        _fw, fh = first.wrapOn(c, _CW, available)
+        first.drawOn(c, _ML, y - fh)
+        y = new_page()
+        remaining = rest
+
+    y = ensure_space(y, 28 * mm)
     y = _draw_summary_box(c, y, data.subtotal)
+    y = ensure_space(y, 20 * mm)
     y = _draw_payment_box(c, y, data.payment_method, data.is_proforma)
+    # Keep the terms together so none of them get cut off.
+    y = ensure_space(y, _terms_height())
     y = _draw_terms(c, y)
+    y = ensure_space(y, 8 * mm)
     _draw_footer(c, y)
 
     c.save()
