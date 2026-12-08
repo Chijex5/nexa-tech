@@ -48,6 +48,7 @@ _TERMS: list[str] = [
     "2.  All faulty phones must be POWERED ON before they will be submitted for Repairs / Replacement.",
     "3.  Goods sold in good conditions are not Returnable.",
     "4.  Faulty Phones returned within the warranty period without the invoice will not be attended to.",
+    "5.  Brand new laptops come with a one (1) year warranty.",
 ]
 
 _NOTICE: str = (
