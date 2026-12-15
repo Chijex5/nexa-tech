@@ -21,6 +21,7 @@ from app.schemas import (
     PurchaseListPage,
     PurchaseOut,
     PurchaseSoldInfo,
+    UpdatePurchaseItemRequest,
 )
 from app.utils import (
     date_range_filter,
@@ -251,6 +252,58 @@ async def get_purchase(
         return None
     raw = await db[PURCHASES_COLLECTION].find_one({"_id": ObjectId(purchase_id)})
     return to_purchase_out(raw) if raw else None
+
+
+class PurchaseEditError(ValueError):
+    """An edit that can't be applied; the message is shown to the user."""
+
+
+async def update_purchase_item(
+    db: AsyncIOMotorDatabase,  # type: ignore[type-arg]
+    purchase_id: str,
+    index: int,
+    payload: UpdatePurchaseItemRequest,
+) -> PurchaseOut | None:
+    """Correct one phone on a purchase without re-entering the whole purchase.
+
+    If the IMEI changes on a phone that is still in stock, look for a sale of
+    the new IMEI so a phone that was already sold gets linked to it.
+    """
+    if not ObjectId.is_valid(purchase_id):
+        return None
+    collection = db[PURCHASES_COLLECTION]
+    raw = await collection.find_one({"_id": ObjectId(purchase_id)})
+    if raw is None:
+        return None
+    items: list[dict[str, Any]] = raw.get("items", [])
+    if not 0 <= index < len(items):
+        return None
+
+    item = items[index]
+    new_key = serial_key(payload.serial)
+    serial_changed = new_key != item.get("serial_key", serial_key(item.get("serial", "")))
+    if serial_changed and item.get("sold"):
+        raise PurchaseEditError(
+            "This phone is already linked to a sale, so its IMEI can't be changed here."
+        )
+
+    item.update(
+        {
+            "description": payload.description,
+            "serial": payload.serial,
+            "serial_key": new_key,
+            "colour": payload.colour,
+            "cost_price": round(payload.cost_price, 2),
+        }
+    )
+    if serial_changed and new_key:
+        day = parse_date(raw.get("purchase_date", "")) or lagos_today()
+        await _link_new_purchase_items(db, [item], day_start_utc(day))
+
+    total = round(sum(float(i.get("cost_price", 0)) for i in items), 2)
+    await collection.update_one({"_id": raw["_id"]}, {"$set": {"items": items, "total": total}})
+    raw["items"], raw["total"] = items, total
+    return to_purchase_out(raw)
 
 
 async def delete_purchase(

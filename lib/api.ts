@@ -3,6 +3,7 @@ import type {
   CreateSaleRequest,
   CreateSaleResponse,
   ListFilters,
+  PurchaseItemIn,
   PurchaseListPage,
   PurchaseOut,
   SaleListPage,
@@ -138,6 +139,15 @@ export async function listPurchases(
 
 export async function getPurchase(id: string): Promise<PurchaseOut> {
   return request<PurchaseOut>(`/purchases/${encodeURIComponent(id)}`);
+}
+
+/** Correct one phone on a purchase (IMEI, device, colour or price). */
+export async function updatePurchaseItem(id: string, index: number, item: PurchaseItemIn): Promise<PurchaseOut> {
+  return request<PurchaseOut>(`/purchases/${encodeURIComponent(id)}/items/${index}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(item),
+  });
 }
 
 export async function deletePurchase(id: string): Promise<void> {

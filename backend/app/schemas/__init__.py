@@ -231,6 +231,10 @@ class CreatePurchaseRequest(_Input):
         return validate_past_date(v).isoformat() if v else v
 
 
+class UpdatePurchaseItemRequest(PurchaseItemIn):
+    """Correct one phone on a purchase (wrong IMEI, price, colour…)."""
+
+
 class PurchaseSoldInfo(BaseModel):
     sale_id: str
     invoice_number: str
