@@ -2,13 +2,18 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from fastapi.responses import Response
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.database import get_db
 from app.routes.common import DateFrom, DateTo, SearchText, xlsx_response
-from app.schemas import CreatePurchaseRequest, PurchaseListPage, PurchaseOut
+from app.schemas import (
+    CreatePurchaseRequest,
+    PurchaseListPage,
+    PurchaseOut,
+    UpdatePurchaseItemRequest,
+)
 from app.services.export_service import purchases_workbook
 from app.services.purchase_service import (
     build_purchase_filter,
@@ -17,6 +22,8 @@ from app.services.purchase_service import (
     get_purchase,
     iter_purchases_for_export,
     list_purchases,
+    PurchaseEditError,
+    update_purchase_item,
 )
 
 EXPORT_MAX_PURCHASES = 20_000
@@ -90,6 +97,26 @@ async def get_purchase_endpoint(
     db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
 ) -> PurchaseOut:
     purchase = await get_purchase(db, purchase_id)
+    if purchase is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found.")
+    return purchase
+
+
+@router.patch(
+    "/{purchase_id}/items/{index}",
+    response_model=PurchaseOut,
+    summary="Correct one phone on a purchase (IMEI, device, colour or price).",
+)
+async def update_purchase_item_endpoint(
+    purchase_id: str,
+    index: Annotated[int, Path(ge=0, le=1000)],
+    payload: UpdatePurchaseItemRequest,
+    db: AsyncIOMotorDatabase = Depends(get_db),  # type: ignore[type-arg]
+) -> PurchaseOut:
+    try:
+        purchase = await update_purchase_item(db, purchase_id, index, payload)
+    except PurchaseEditError as err:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err)) from err
     if purchase is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found.")
     return purchase

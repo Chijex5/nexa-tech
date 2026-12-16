@@ -4,6 +4,7 @@ import { getPurchase } from "@/lib/api";
 import { formatDateTime, formatDay, formatNGN } from "@/lib/format";
 import { ErrorAlert } from "@/app/components/ListControls";
 import DeletePurchaseButton from "@/app/components/DeletePurchaseButton";
+import PurchaseItemEditor from "@/app/components/PurchaseItemEditor";
 import type { PurchaseOut } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -85,44 +86,47 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
               Phones <span className="pill">{purchase.items.length}</span>
             </div>
             {purchase.items.map((item, i) => (
-              <div className="p-item" key={i}>
-                <div className="p-item-main">
-                  <div className="cell-main">{item.description}</div>
-                  <div className="cell-sub">
-                    {[item.serial && `IMEI/SN: ${item.serial}`, item.colour && `Colour: ${item.colour}`]
-                      .filter(Boolean)
-                      .join(" · ") || "No IMEI recorded"}
-                  </div>
-                  {item.sold ? (
-                    <div className="p-item-sold">
-                      <span className="pill pill-accent">Sold{item.sold.is_swap ? " (swap)" : ""}</span>{" "}
-                      to{" "}
-                      <Link href={`/sales/${item.sold.sale_id}`}>{item.sold.customer_name}</Link>{" "}
-                      ({item.sold.customer_phone}) on {formatDateTime(item.sold.sold_at)} ·{" "}
-                      <span className="mono">{item.sold.invoice_number}</span>
-                      {!item.sold.is_swap && (
-                        <>
-                          {" "}for <span className="mono">{formatNGN(item.sold.sold_price)}</span>
-                        </>
-                      )}
-                      {item.profit !== null && (
-                        <>
-                          {" "}· Profit{" "}
-                          <span className={`mono ${item.profit >= 0 ? "positive" : "negative"}`}>{formatNGN(item.profit)}</span>
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="p-item-sold">
-                      <span className="pill pill-success">In stock</span>
-                      {!item.serial && (
-                        <span className="cell-sub"> Add the IMEI next time so sales link automatically.</span>
-                      )}
-                    </div>
-                  )}
+              <PurchaseItemEditor
+                key={i}
+                purchaseId={purchase.id}
+                index={i}
+                item={item}
+                price={<div className="mono p-item-price">{formatNGN(item.cost_price)}</div>}
+              >
+                <div className="cell-main">{item.description}</div>
+                <div className="cell-sub">
+                  {[item.serial && `IMEI/SN: ${item.serial}`, item.colour && `Colour: ${item.colour}`]
+                    .filter(Boolean)
+                    .join(" · ") || "No IMEI recorded"}
                 </div>
-                <div className="mono p-item-price">{formatNGN(item.cost_price)}</div>
-              </div>
+                {item.sold ? (
+                  <div className="p-item-sold">
+                    <span className="pill pill-accent">Sold{item.sold.is_swap ? " (swap)" : ""}</span>{" "}
+                    to{" "}
+                    <Link href={`/sales/${item.sold.sale_id}`}>{item.sold.customer_name}</Link>{" "}
+                    ({item.sold.customer_phone}) on {formatDateTime(item.sold.sold_at)} ·{" "}
+                    <span className="mono">{item.sold.invoice_number}</span>
+                    {!item.sold.is_swap && (
+                      <>
+                        {" "}for <span className="mono">{formatNGN(item.sold.sold_price)}</span>
+                      </>
+                    )}
+                    {item.profit !== null && (
+                      <>
+                        {" "}· Profit{" "}
+                        <span className={`mono ${item.profit >= 0 ? "positive" : "negative"}`}>{formatNGN(item.profit)}</span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-item-sold">
+                    <span className="pill pill-success">In stock</span>
+                    {!item.serial && (
+                      <span className="cell-sub"> Tap Edit to add the IMEI so sales link automatically.</span>
+                    )}
+                  </div>
+                )}
+              </PurchaseItemEditor>
             ))}
             <div className="p-total">
               <span>Total paid</span>
